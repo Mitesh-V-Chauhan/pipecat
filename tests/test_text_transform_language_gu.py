@@ -126,3 +126,16 @@ def test_every_number_below_ten_thousand_is_said_differently():
 
 def test_every_category_gujarati_writes_has_cases():
     assert Gujarati.categories <= categories_with_cases(CASES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("written", ["₹2 લાખે", "₹10-20 લાખથી", "₹5 લાખથી વધુ"])
+async def test_preserve_uncertain_scale_suffix(written):
+    assert await FULL_FORMATTER(written, "*", GU_IN) == written
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price", ["₹2 લાખે", "₹10-20 લાખથી", "₹૧૦–૨૦ લાખથી"])
+async def test_expand_other_prices_around_uncertain_price(price):
+    text = f"₹5, {price}, ₹5"
+    assert await FULL_FORMATTER(text, "*", GU_IN) == f"પાંચ રૂપિયા, {price}, પાંચ રૂપિયા"

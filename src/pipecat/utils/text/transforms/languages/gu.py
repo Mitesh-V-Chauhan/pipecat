@@ -11,6 +11,8 @@ Gujarati writes a decimal point and groups numbers in lakhs and crores
 CLDR's. Number words are spelled as in AI4Bharat's indic-numtowords.
 """
 
+import re
+
 from pipecat.transcriptions.language import Language
 from pipecat.utils.text.transforms.languages.base import (
     Context,
@@ -116,14 +118,40 @@ class Gujarati(SpokenLanguage):
         TemperatureScale.FAHRENHEIT: "ફેરનહીટ",
     }
 
-    def is_sure(self, category: TransformCategory, context: Context) -> bool:
-        """Whether Gujarati is sure enough to say what was found.
+    # A vowel sign can start a suffix even though Python treats it as a
+    # word boundary. Keep the complete price, including both ends of a range.
+    _uncertain_price = re.compile(
+        r"(?:(?<!\w)(?:રૂ\.|Rs|INR)|[₹$€£¥])\s*"
+        r"\d+(?:[.,]\d+)*(?:[-–]\d+(?:[.,]\d+)*)?\s+"
+        rf"(?:{'|'.join(scale_words)})[\u0a81-\u0ae3]+",
+        re.IGNORECASE,
+    )
 
-        It isn't for an amount before a scale word with an ending joined to it ("₹5 લાખથી",
-        from five lakh rupees), which would be read as five rupees.
-        """
-        if category is TransformCategory.CURRENCY and context.after:
-            return not context.after.startswith(tuple(self.scale_words))
+    async def rewrite(self, category: TransformCategory, text: str) -> str | None:
+        """Leave suffixed prices intact and expand the other prices normally."""
+        if category is not TransformCategory.CURRENCY:
+            return None
+        from pipecat.utils.text.transforms.currency import expand_currency
+
+        parts = []
+        start = 0
+        for match in self._uncertain_price.finditer(text):
+            parts.append(await expand_currency(text[start : match.start()], "*", self.region))
+            parts.append(match.group())
+            start = match.end()
+        if not parts:
+            return None
+        parts.append(await expand_currency(text[start:], "*", self.region))
+        return "".join(parts)
+
+    def is_sure(self, category: TransformCategory, context: Context) -> bool:
+        """Avoid re-reading a range left intact by the currency transform."""
+        if category in (TransformCategory.NUMBERS, TransformCategory.CURRENCY) and context.after:
+            if (
+                context.after.startswith(tuple(self.scale_words))
+                and context.after not in self.scale_words
+            ):
+                return False
         return super().is_sure(category, context)
 
     def say_scaled_amount(
